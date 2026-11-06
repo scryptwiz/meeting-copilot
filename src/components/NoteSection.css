@@ -1,0 +1,105 @@
+.note-section {
+  margin-top: 28px;
+}
+
+.note-section-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.note-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  column-gap: 12px;
+  align-items: start;
+  margin: 0 -8px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+}
+
+.note-marker {
+  display: flex;
+  justify-content: center;
+  padding-top: 3px;
+}
+
+.note-text {
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+
+.note-time {
+  padding-top: 3px;
+  font-size: 12px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.note-row.is-done .note-text {
+  color: var(--text-3);
+  text-decoration: line-through;
+  text-decoration-color: var(--line-strong);
+}
+
+.marker-question {
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--mark-question);
+  border-radius: 50%;
+  color: var(--mark-question);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.marker-decision {
+  width: 7px;
+  height: 7px;
+  margin-top: 5px;
+  border-radius: 1.5px;
+  background: var(--mark-decision);
+  transform: rotate(45deg);
+}
+
+.note-section-highlight .note-marker {
+  align-self: stretch;
+  padding-bottom: 3px;
+}
+
+.marker-quote {
+  width: 2px;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--line-strong);
+}
+
+.note-section-highlight .note-text {
+  color: var(--text-2);
+}
+
+.is-live .note-row {
+  animation: note-arrive 1.4s ease-out both;
+}
+
+@keyframes note-arrive {
+  0% {
+    opacity: 0;
+    transform: translateY(3px);
+    background: var(--accent-tint);
+  }
+  20% {
+    opacity: 1;
+    transform: none;
+    background: var(--accent-tint);
+  }
+  100% {
+    background: transparent;
+  }
+}

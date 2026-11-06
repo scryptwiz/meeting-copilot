@@ -1,0 +1,54 @@
+.transcript.is-following {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.transcript-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.transcript-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 2px;
+  font-size: 12px;
+}
+
+.transcript-speaker {
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.speaker-you .transcript-speaker {
+  color: var(--accent-text);
+}
+
+.transcript-meta time {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.transcript-line p {
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.transcript.is-following .transcript-line {
+  animation: transcript-in 260ms ease-out both;
+}
+
+@keyframes transcript-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

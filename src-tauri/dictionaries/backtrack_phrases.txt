@@ -1,0 +1,12 @@
+# Self-correction cues (reserved for future cleanup). One phrase per line.
+
+scratch that
+never mind
+forget that
+forget it
+cancel that
+strike that
+no wait
+wait no
+i take that back
+ignore that

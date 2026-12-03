@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import type { Meeting } from "../data/types";
+import type { AudioStatus, Meeting } from "../data/types";
 import { formatClock, formatDuration, formatPlatform } from "../data/sessionApi";
 import { Icon } from "../components/Icon";
+import { MeetingTitle } from "../components/MeetingTitle";
 import { NoteSection, noteOrder } from "../components/NoteSection";
 import { TranscriptStream } from "../components/TranscriptStream";
 import { Waveform } from "../components/Waveform";
@@ -9,13 +10,36 @@ import "./LiveView.css";
 
 type LiveViewProps = {
   meeting: Meeting;
+  audio: AudioStatus | null;
   onPause: () => void;
   onResume: () => void;
   onEnd: () => void;
   onToggleNote: (noteId: string) => void;
+  onRename: (title: string) => Promise<void> | void;
 };
 
-export function LiveView({ meeting, onPause, onResume, onEnd, onToggleNote }: LiveViewProps) {
+function Level({ label, active, value }: { label: string; active: boolean; value: number }) {
+  const width = `${Math.min(100, Math.round(value * 220))}%`;
+  return (
+    <div className={`level${active ? " is-active" : ""}`}>
+      <span className="level-label">{label}</span>
+      <span className="level-track" aria-hidden>
+        <span className="level-fill" style={{ width }} />
+      </span>
+      <span className="level-state">{active ? "On" : "Off"}</span>
+    </div>
+  );
+}
+
+export function LiveView({
+  meeting,
+  audio,
+  onPause,
+  onResume,
+  onEnd,
+  onToggleNote,
+  onRename,
+}: LiveViewProps) {
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
@@ -26,6 +50,8 @@ export function LiveView({ meeting, onPause, onResume, onEnd, onToggleNote }: Li
 
   const elapsed = now - meeting.startedAt;
   const isPaused = meeting.status === "paused";
+  const captureLabel = audio?.message
+    ?? (isPaused ? "Microphone and system audio paused" : "Microphone and system audio");
 
   return (
     <>
@@ -61,7 +87,7 @@ export function LiveView({ meeting, onPause, onResume, onEnd, onToggleNote }: Li
       <div className="live-body">
         <div className="live-notes is-live">
           <div className="doc">
-            <h1 className="doc-title">{meeting.title}</h1>
+            <MeetingTitle title={meeting.title} onRename={onRename} />
             <div className="doc-meta">
               <span>
                 <Icon name="clock" size={14} />
@@ -72,6 +98,22 @@ export function LiveView({ meeting, onPause, onResume, onEnd, onToggleNote }: Li
                 {formatPlatform(meeting.platform)}
               </span>
             </div>
+
+            {audio && (
+              <div className="capture-card">
+                <Level
+                  label="Mic (you)"
+                  active={audio.micActive}
+                  value={isPaused ? 0 : audio.micLevel}
+                />
+                <Level
+                  label="System (others)"
+                  active={audio.systemActive}
+                  value={isPaused ? 0 : audio.systemLevel}
+                />
+                <p className="capture-msg">{audio.message}</p>
+              </div>
+            )}
 
             {meeting.notes.length > 0 ? (
               noteOrder.map((type) => (
@@ -107,8 +149,8 @@ export function LiveView({ meeting, onPause, onResume, onEnd, onToggleNote }: Li
             emptyLabel="Waiting for someone to speak…"
           />
           <footer className="pane-foot">
-            <Waveform active={!isPaused} />
-            {isPaused ? "Microphone and system audio paused" : "Microphone and system audio"}
+            <Waveform active={!isPaused && !!audio?.micActive} />
+            {captureLabel}
           </footer>
         </aside>
       </div>

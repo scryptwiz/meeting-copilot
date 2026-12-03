@@ -1,0 +1,21 @@
+# Real English words only stripped as asides (", like,") or whole utterances.
+# Do not list content words you want kept mid-sentence.
+
+basically
+literally
+actually
+honestly
+anyway
+anyways
+whatever
+somehow
+right
+okay
+ok
+alright
+well
+like
+yeah
+yep
+yup
+nah

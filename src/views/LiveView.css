@@ -37,6 +37,59 @@
   overflow-y: auto;
 }
 
+.capture-card {
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.level {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr) 28px;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.level.is-active {
+  color: var(--text-2);
+}
+
+.level-label {
+  font-weight: 500;
+}
+
+.level-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.level-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 120ms linear;
+}
+
+.level-state {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.capture-msg {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
 .live-empty {
   display: flex;
   align-items: flex-start;

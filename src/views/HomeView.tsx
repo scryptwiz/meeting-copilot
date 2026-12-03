@@ -7,6 +7,7 @@ import "./HomeView.css";
 type HomeViewProps = {
   meetings: Meeting[];
   liveMeeting?: Meeting;
+  whisperReady?: boolean;
   onStart: () => void;
   onOpen: (id: string) => void;
   onToggleNote: (meetingId: string, noteId: string) => void;
@@ -19,7 +20,14 @@ function preview(meeting: Meeting) {
   return note?.content ?? meeting.transcript[0]?.text ?? "No notes captured";
 }
 
-export function HomeView({ meetings, liveMeeting, onStart, onOpen, onToggleNote }: HomeViewProps) {
+export function HomeView({
+  meetings,
+  liveMeeting,
+  whisperReady,
+  onStart,
+  onOpen,
+  onToggleNote,
+}: HomeViewProps) {
   const past = meetings.filter((m) => m.status === "ended");
   const openActions = past.flatMap((meeting) =>
     meeting.notes
@@ -65,7 +73,11 @@ export function HomeView({ meetings, liveMeeting, onStart, onOpen, onToggleNote 
             </span>
             <div className="start-text">
               <h2>Start a meeting</h2>
-              <p>Records your microphone and system audio. Nothing leaves this device.</p>
+              <p>
+                {whisperReady
+                  ? "Records mic + system audio and transcribes locally with Whisper. Nothing leaves this device."
+                  : "Records your microphone and system audio. Nothing leaves this device."}
+              </p>
             </div>
             <button type="button" className="btn btn-primary" onClick={onStart}>
               <span className="rec-glyph" />
@@ -85,23 +97,31 @@ export function HomeView({ meetings, liveMeeting, onStart, onOpen, onToggleNote 
             </p>
           ) : (
             <ul>
-              {openActions.map(({ note, meeting }) => (
-                <li key={note.id} className="action-row">
-                  <Checkbox
-                    checked={false}
-                    label={`Complete: ${note.content}`}
-                    onChange={() => onToggleNote(meeting.id, note.id)}
-                  />
-                  <span className="action-text">{note.content}</span>
-                  <button
-                    type="button"
-                    className="action-source"
-                    onClick={() => onOpen(meeting.id)}
-                  >
-                    {meeting.title} · {formatDay(meeting.startedAt)}
-                  </button>
-                </li>
-              ))}
+              {openActions.map(({ note, meeting }) => {
+                const who =
+                  note.ownerLabel ??
+                  (note.owner === "you" ? "You" : note.owner === "others" ? "Others" : null);
+                return (
+                  <li key={note.id} className="action-row">
+                    <Checkbox
+                      checked={false}
+                      label={`Complete: ${note.content}`}
+                      onChange={() => onToggleNote(meeting.id, note.id)}
+                    />
+                    <span className="action-text">
+                      {who ? <span className="action-owner">{who}</span> : null}
+                      {note.content}
+                    </span>
+                    <button
+                      type="button"
+                      className="action-source"
+                      onClick={() => onOpen(meeting.id)}
+                    >
+                      {meeting.title} · {formatDay(meeting.startedAt)}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>

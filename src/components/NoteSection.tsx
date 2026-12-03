@@ -40,9 +40,56 @@ function Marker({ type, note, onToggle }: { type: NoteType; note: Note; onToggle
   return <span className="marker-quote" aria-hidden="true" />;
 }
 
+function ownerLabel(note: Note) {
+  return note.ownerLabel ?? (note.owner === "you" ? "You" : note.owner === "others" ? "Others" : "Unknown");
+}
+
+function groupActions(notes: Note[]) {
+  const groups = new Map<string, Note[]>();
+  for (const n of notes) {
+    const key = ownerLabel(n);
+    const list = groups.get(key) ?? [];
+    list.push(n);
+    groups.set(key, list);
+  }
+  const keys = [
+    ...[...groups.keys()].filter((k) => k === "You"),
+    ...[...groups.keys()].filter((k) => k !== "You").sort(),
+  ];
+  return keys.map((key) => ({ key, items: groups.get(key) ?? [] }));
+}
+
 export function NoteSection({ type, notes, startedAt, onToggle }: NoteSectionProps) {
   const items = notes.filter((n) => n.type === type);
   if (!items.length) return null;
+
+  if (type === "action") {
+    const groups = groupActions(items);
+    return (
+      <section className={`note-section note-section-${type}`}>
+        <h2 className="note-section-title">
+          {labels[type]}
+          <span className="count">{items.length}</span>
+        </h2>
+        {groups.map(({ key, items: groupItems }) => (
+          <div key={key} className="action-owner-group">
+            <h3 className="action-owner-label">{key}</h3>
+            <ul>
+              {groupItems.map((n) => (
+                <li key={n.id} className={`note-row${n.done ? " is-done" : ""}`}>
+                  <span className="note-marker">
+                    <Marker type={type} note={n} onToggle={() => onToggle(n.id)} />
+                  </span>
+                  <span className="note-text">{n.content}</span>
+                  <time className="note-time">{formatOffset(n.createdAt - startedAt)}</time>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </section>
+    );
+  }
 
   return (
     <section className={`note-section note-section-${type}`}>

@@ -1,159 +1,55 @@
 /**
- * Thin session adapter.
- * Mock now. Later swap internals for Tauri `invoke` / event listeners.
+ * Session adapter.
+ * Uses Tauri Rust commands when running inside the desktop app,
+ * and a browser mock when previewing with Vite alone.
  */
 import type { Meeting, SessionEvent } from "./types";
-import {
-  defaultLiveTitle,
-  liveScript,
-  newChunkId,
-  newMeetingId,
-  newNoteId,
-  seedMeetings,
-} from "./mockMeetings";
+import { mockSessionApi } from "./mockSession";
+import { tauriSessionApi } from "./tauriSession";
 
 type Listener = (event: SessionEvent) => void;
 
-let meetings: Meeting[] = structuredClone(seedMeetings);
-let activeId: string | null = null;
-let paused = false;
-let timers: number[] = [];
-const listeners = new Set<Listener>();
-
-function emit(event: SessionEvent) {
-  listeners.forEach((l) => l(event));
+function isTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
-function clearTimers() {
-  timers.forEach((t) => window.clearTimeout(t));
-  timers = [];
-}
-
-function findMeeting(id: string) {
-  return meetings.find((m) => m.id === id);
-}
-
-function bump(meeting: Meeting) {
-  meetings = meetings.map((m) => (m.id === meeting.id ? meeting : m));
-  emit({ kind: "meeting", meeting: { ...meeting } });
-}
-
-function scheduleLive(meetingId: string) {
-  clearTimers();
-  for (const step of liveScript) {
-    const handle = window.setTimeout(() => {
-      if (paused || activeId !== meetingId) return;
-      const meeting = findMeeting(meetingId);
-      if (!meeting || meeting.status !== "live") return;
-
-      if (step.kind === "chunk") {
-        const chunk = { ...step.chunk, id: newChunkId() };
-        meeting.transcript = [...meeting.transcript, chunk];
-        bump(meeting);
-        emit({ kind: "chunk", meetingId, chunk });
-      } else {
-        const note = {
-          ...step.note,
-          id: newNoteId(),
-          createdAt: Date.now(),
-        };
-        meeting.notes = [...meeting.notes, note];
-        bump(meeting);
-        emit({ kind: "note", meetingId, note });
-      }
-    }, step.atMs);
-    timers.push(handle);
-  }
-}
+const backend = isTauri() ? tauriSessionApi : mockSessionApi;
 
 export const sessionApi = {
-  listMeetings(): Meeting[] {
-    return meetings
-      .map((m) => ({
-        ...m,
-        transcript: [...m.transcript],
-        notes: [...m.notes],
-      }))
-      .sort((a, b) => b.startedAt - a.startedAt);
-  },
-
-  getMeeting(id: string): Meeting | undefined {
-    const m = findMeeting(id);
-    return m ? { ...m, transcript: [...m.transcript], notes: [...m.notes] } : undefined;
-  },
-
-  getActiveMeeting(): Meeting | undefined {
-    return activeId ? this.getMeeting(activeId) : undefined;
+  listMeetings(): Promise<Meeting[]> {
+    return backend.listMeetings();
   },
 
   subscribe(listener: Listener): () => void {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
+    return backend.subscribe(listener);
   },
 
-  async startMeeting(): Promise<Meeting> {
-    if (activeId) {
-      await this.endMeeting(activeId);
-    }
-
-    const meeting: Meeting = {
-      id: newMeetingId(),
-      title: defaultLiveTitle(),
-      startedAt: Date.now(),
-      status: "live",
-      platform: navigator.userAgent.includes("Win") ? "windows" : "macos",
-      transcript: [],
-      notes: [],
-    };
-
-    meetings = [meeting, ...meetings];
-    activeId = meeting.id;
-    paused = false;
-    emit({ kind: "meeting", meeting: { ...meeting } });
-    emit({ kind: "status", meetingId: meeting.id, status: "live" });
-    scheduleLive(meeting.id);
-    return { ...meeting };
+  startMeeting(): Promise<Meeting> {
+    return backend.startMeeting();
   },
 
-  async pauseMeeting(id: string): Promise<void> {
-    const meeting = findMeeting(id);
-    if (!meeting || meeting.status !== "live") return;
-    paused = true;
-    meeting.status = "paused";
-    bump(meeting);
-    emit({ kind: "status", meetingId: id, status: "paused" });
+  pauseMeeting(id: string): Promise<void> {
+    return backend.pauseMeeting(id);
   },
 
-  async resumeMeeting(id: string): Promise<void> {
-    const meeting = findMeeting(id);
-    if (!meeting || meeting.status !== "paused") return;
-    paused = false;
-    meeting.status = "live";
-    bump(meeting);
-    emit({ kind: "status", meetingId: id, status: "live" });
+  resumeMeeting(id: string): Promise<void> {
+    return backend.resumeMeeting(id);
   },
 
-  async endMeeting(id: string): Promise<Meeting | undefined> {
-    clearTimers();
-    const meeting = findMeeting(id);
-    if (!meeting) return undefined;
-    meeting.status = "ended";
-    meeting.endedAt = Date.now();
-    if (!meeting.title.trim()) meeting.title = defaultLiveTitle();
-    if (activeId === id) activeId = null;
-    paused = false;
-    bump(meeting);
-    emit({ kind: "status", meetingId: id, status: "ended" });
-    return this.getMeeting(id);
+  endMeeting(id: string): Promise<Meeting | undefined> {
+    return backend.endMeeting(id);
   },
 
-  async toggleNote(meetingId: string, noteId: string): Promise<void> {
-    const meeting = findMeeting(meetingId);
-    if (!meeting) return;
-    meeting.notes = meeting.notes.map((n) =>
-      n.id === noteId ? { ...n, done: !n.done } : n,
-    );
-    bump(meeting);
+  toggleNote(meetingId: string, noteId: string): Promise<void> {
+    return backend.toggleNote(meetingId, noteId);
+  },
+
+  renameMeeting(id: string, title: string): Promise<Meeting> {
+    return backend.renameMeeting(id, title);
+  },
+
+  whisperStatus(): Promise<{ modelAvailable: boolean; featureEnabled: boolean }> {
+    return backend.whisperStatus();
   },
 };
 
@@ -231,7 +127,6 @@ export function meetingToMarkdown(meeting: Meeting): string {
   const groups: Array<[string, Meeting["notes"][number]["type"]]> = [
     ["Questions", "question"],
     ["Decisions", "decision"],
-    ["Actions", "action"],
     ["Highlights", "highlight"],
   ];
 
@@ -240,10 +135,34 @@ export function meetingToMarkdown(meeting: Meeting): string {
     if (!items.length) continue;
     lines.push(`## ${label}`, "");
     for (const n of items) {
-      const box = type === "action" ? (n.done ? "[x] " : "[ ] ") : "";
-      lines.push(`- ${box}${n.content}`);
+      lines.push(`- ${n.content}`);
     }
     lines.push("");
+  }
+
+  const actions = meeting.notes.filter((n) => n.type === "action");
+  if (actions.length) {
+    lines.push("## Action items", "");
+    const byOwner = new Map<string, typeof actions>();
+    for (const n of actions) {
+      const label = n.ownerLabel ?? (n.owner === "you" ? "You" : "Others");
+      const list = byOwner.get(label) ?? [];
+      list.push(n);
+      byOwner.set(label, list);
+    }
+    // Prefer You first, then Others, then any named owners.
+    const order = [
+      ...[...byOwner.keys()].filter((k) => k === "You"),
+      ...[...byOwner.keys()].filter((k) => k !== "You").sort(),
+    ];
+    for (const owner of order) {
+      const items = byOwner.get(owner) ?? [];
+      lines.push(`### ${owner}`, "");
+      for (const n of items) {
+        lines.push(`- ${n.done ? "[x]" : "[ ]"} ${n.content}`);
+      }
+      lines.push("");
+    }
   }
 
   if (meeting.transcript.length) {

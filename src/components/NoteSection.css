@@ -12,6 +12,23 @@
   letter-spacing: -0.005em;
 }
 
+.action-owner-group {
+  margin-top: 10px;
+}
+
+.action-owner-group:first-of-type {
+  margin-top: 4px;
+}
+
+.action-owner-label {
+  margin: 0 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-3);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
 .note-row {
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) auto;

@@ -49,9 +49,20 @@ export const seedMeetings: Meeting[] = [
       {
         id: "n2",
         type: "action",
-        content: "Ship Markdown export by Thursday (you)",
+        content: "Ship Markdown export by Thursday",
         sourceChunkId: "c2",
         createdAt: dayAgo + 19000,
+        owner: "you",
+        ownerLabel: "You",
+      },
+      {
+        id: "n2b",
+        type: "action",
+        content: "Share the export template with the team",
+        sourceChunkId: "c1",
+        createdAt: dayAgo + 21000,
+        owner: "others",
+        ownerLabel: "Others",
       },
       {
         id: "n3",
@@ -193,7 +204,9 @@ export const liveScript: Array<
     kind: "note",
     note: {
       type: "action",
-      content: "Draft mic + loopback capture plan (you)",
+      content: "Draft mic + loopback capture plan",
+      owner: "you",
+      ownerLabel: "You",
     },
   },
   {

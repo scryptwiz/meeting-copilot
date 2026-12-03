@@ -12,6 +12,10 @@ dist
 dist-ssr
 *.local
 
+# Local Whisper models (large binaries)
+*.bin
+!src-tauri/icons/**
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

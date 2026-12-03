@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Meeting Copilot needs the microphone to capture what you say in meetings.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Meeting Copilot needs system audio access to capture the other people on the call, including when you use headphones.</string>
+</dict>
+</plist>

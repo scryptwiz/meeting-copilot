@@ -1,0 +1,14 @@
+# Vocalized fillers — almost never real content (one per line).
+
+mmhmm
+uhm
+umm
+uhh
+ahh
+erm
+hmm
+mm
+um
+uh
+ah
+er

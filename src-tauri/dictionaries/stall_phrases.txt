@@ -1,0 +1,106 @@
+# Multi-word hedges / tip-of-tongue stalls (one phrase per line).
+# Lines starting with # are ignored.
+
+what do you call it
+what do you call that
+what you call it
+what you call that
+what's the word for it
+whats the word for it
+what's the word
+whats the word
+what's it called
+whats it called
+what is it called
+what's the name of it
+whats the name of it
+what's the name
+whats the name
+what is it again
+what's it again
+whats it again
+how do you say it
+how do you say
+how do i say it
+how do i say
+how do you call it
+you know what i mean
+you know what i'm saying
+you know what im saying
+if that makes sense
+does that make sense
+or something like that
+and stuff like that
+that kind of thing
+that sort of thing
+stuff like that
+things like that
+the whole thing
+bear with me
+give me a second
+give me a sec
+give me a minute
+one second
+one sec
+one minute
+hold on a second
+hold on a sec
+hold on a minute
+hang on a second
+hang on a sec
+hang on a minute
+wait a second
+wait a sec
+wait a minute
+let me think about it
+let me think
+let me see
+let me remember
+trying to remember
+i'm trying to think
+im trying to think
+i'm blanking
+im blanking
+blanking on it
+lost my train of thought
+where was i
+what was i saying
+as i was saying
+like i was saying
+like i said
+to be honest
+to be fair
+at the end of the day
+kind of like
+sort of like
+a little bit
+i don't know
+i dont know
+i dunno
+not sure
+i guess
+i suppose
+i mean
+you know
+you see
+right so
+okay so
+ok so
+alright so
+all right so
+so yeah
+so uh
+so um
+and uh
+and um
+but uh
+but um
+well uh
+well um
+hold on
+hang on
+wait wait
+the thing is
+the thing
+kind of
+sort of

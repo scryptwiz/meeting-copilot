@@ -19,6 +19,9 @@ export interface Note {
   sourceChunkId?: string;
   createdAt: number;
   done?: boolean;
+  /** Who owns the note — especially useful for action items (You / Others / name). */
+  owner?: Speaker;
+  ownerLabel?: string;
 }
 
 export interface Meeting {
@@ -32,8 +35,18 @@ export interface Meeting {
   notes: Note[];
 }
 
+export type AudioStatus = {
+  meetingId: string;
+  micActive: boolean;
+  systemActive: boolean;
+  micLevel: number;
+  systemLevel: number;
+  message: string;
+};
+
 export type SessionEvent =
   | { kind: "meeting"; meeting: Meeting }
   | { kind: "chunk"; meetingId: string; chunk: TranscriptChunk }
   | { kind: "note"; meetingId: string; note: Note }
-  | { kind: "status"; meetingId: string; status: MeetingStatus };
+  | { kind: "status"; meetingId: string; status: MeetingStatus }
+  | ({ kind: "audio" } & AudioStatus);

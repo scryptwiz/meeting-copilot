@@ -8,6 +8,7 @@ import {
   meetingToMarkdown,
 } from "../data/sessionApi";
 import { Icon } from "../components/Icon";
+import { MeetingTitle } from "../components/MeetingTitle";
 import { NoteSection, noteOrder } from "../components/NoteSection";
 import { TranscriptStream } from "../components/TranscriptStream";
 import "./DetailView.css";
@@ -16,11 +17,12 @@ type DetailViewProps = {
   meeting: Meeting;
   onBack: () => void;
   onToggleNote: (noteId: string) => void;
+  onRename: (title: string) => Promise<void> | void;
 };
 
 type Tab = "notes" | "transcript";
 
-export function DetailView({ meeting, onBack, onToggleNote }: DetailViewProps) {
+export function DetailView({ meeting, onBack, onToggleNote, onRename }: DetailViewProps) {
   const [tab, setTab] = useState<Tab>("notes");
   const [copied, setCopied] = useState(false);
   const duration = formatMinutes((meeting.endedAt ?? meeting.startedAt) - meeting.startedAt);
@@ -49,7 +51,7 @@ export function DetailView({ meeting, onBack, onToggleNote }: DetailViewProps) {
 
       <div className="scroll">
         <article className="doc">
-          <h1 className="doc-title">{meeting.title}</h1>
+          <MeetingTitle title={meeting.title} onRename={onRename} />
           <div className="doc-meta">
             <span>
               <Icon name="calendar" size={14} />

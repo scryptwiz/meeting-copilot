@@ -63,11 +63,24 @@ pub fn notes_from_chunk(chunk: &TranscriptChunk) -> Vec<Note> {
 
 fn is_junk(text: &str) -> bool {
     let t = text.trim().to_lowercase();
-    t.is_empty()
+    if t.is_empty()
         || t == "[silence]"
         || t == "silence"
         || t == "(silence)"
         || t.contains("[silence]")
+    {
+        return true;
+    }
+    // Don't promote pure backchannels into notes/actions.
+    let words: Vec<&str> = t
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    const BACKCHANNEL: &[&str] = &[
+        "yeah", "yes", "yep", "ok", "okay", "hm", "hmm", "mm", "mhm", "uh", "um", "oh", "right",
+        "sure", "hello", "hi",
+    ];
+    !words.is_empty() && words.len() <= 12 && words.iter().all(|w| BACKCHANNEL.contains(w))
 }
 
 fn looks_like_action(lower: &str) -> bool {

@@ -4,12 +4,18 @@ use crate::models::{new_id, Speaker, TranscriptChunk};
 /// Convert a captured audio window into a transcript chunk.
 ///
 /// When the `whisper` feature is enabled and a model is available, this runs
-/// local speech-to-text. Otherwise it returns `None` so the session can keep
-/// listening / fall back to the development simulator.
+/// local speech-to-text. Prefers larger/multilingual models for accent robustness.
 pub fn transcribe_segment(segment: &AudioSegment) -> Option<TranscriptChunk> {
     #[cfg(feature = "whisper")]
     {
-        return whisper_backend::transcribe(segment);
+        let text = whisper_backend::transcribe(segment)?;
+        return Some(TranscriptChunk {
+            id: new_id("chk"),
+            t_start: segment.t_start,
+            t_end: segment.t_end,
+            speaker: segment.speaker.clone(),
+            text,
+        });
     }
     #[cfg(not(feature = "whisper"))]
     {
@@ -30,6 +36,54 @@ pub fn model_available() -> bool {
     }
 }
 
+fn cleanup_transcript(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_junk_transcript(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    let compact = lower
+        .chars()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .collect::<String>();
+    let compact = compact.split_whitespace().collect::<Vec<_>>().join(" ");
+
+    if compact.is_empty()
+        || compact == "silence"
+        || compact.contains("silence")
+        || compact == "music"
+        || compact == "thank you"
+        || compact == "thanks for watching"
+        || compact == "subscribe"
+    {
+        return true;
+    }
+
+    if is_backchannel_only(&compact) {
+        return true;
+    }
+
+    compact.split_whitespace().count() == 1 && compact.chars().count() <= 3
+}
+
+fn is_backchannel_only(lower: &str) -> bool {
+    const TOKENS: &[&str] = &[
+        "yeah", "yes", "yep", "yup", "ok", "okay", "hm", "hmm", "mm", "mhm", "uh", "um", "ah",
+        "oh", "right", "sure", "true", "hello", "hi",
+    ];
+    let words: Vec<&str> = lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    if words.is_empty() {
+        return true;
+    }
+    if words.len() > 12 {
+        return false;
+    }
+    words.iter().all(|w| TOKENS.contains(w))
+}
+
 #[cfg(feature = "whisper")]
 mod whisper_backend {
     use super::*;
@@ -39,8 +93,8 @@ mod whisper_backend {
     use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
     /// Soft meeting prompt — biases spelling/context without forcing wording.
-    const MEETING_PROMPT: &str =
-        "Meeting transcript. Accurate English. Names, product terms, and action items matter.";
+    /// Mentions accented English so the decoder stays in English.
+    const MEETING_PROMPT: &str = "Meeting transcript in English. Speakers may have different English accents. Prefer real meeting words: LinkedIn, App Store, employer, demo, feedback, scheduling. Names and action items matter.";
 
     pub fn model_path() -> Option<PathBuf> {
         if let Ok(p) = std::env::var("MEETING_COPILOT_WHISPER_MODEL") {
@@ -51,15 +105,19 @@ mod whisper_backend {
         }
 
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        // Prefer more accurate English models when present.
+        // Prefer larger / multilingual models — much better on non-US accents
+        // than tiny English-only `base.en`.
         let candidates = [
+            root.join("models/ggml-medium.bin"),
+            root.join("models/ggml-small.bin"),
             root.join("models/ggml-small.en.bin"),
+            root.join("models/ggml-base.bin"),
             root.join("models/ggml-base.en.bin"),
-            root.join("../ggml-small.en.bin"),
+            root.join("../ggml-small.bin"),
             root.join("../ggml-base.en.bin"),
             std::env::current_exe()
                 .ok()
-                .and_then(|p| p.parent().map(|d| d.join("models/ggml-small.en.bin")))
+                .and_then(|p| p.parent().map(|d| d.join("models/ggml-small.bin")))
                 .unwrap_or_default(),
             std::env::current_exe()
                 .ok()
@@ -145,8 +203,7 @@ mod whisper_backend {
         acc
     }
 
-    pub fn transcribe(segment: &AudioSegment) -> Option<TranscriptChunk> {
-        // ~400ms at 16kHz — ignore tiny blips that hallucinate garbage.
+    pub fn transcribe(segment: &AudioSegment) -> Option<String> {
         if segment.samples.len() < 6_400 {
             return None;
         }
@@ -154,7 +211,6 @@ mod whisper_backend {
         let ctx = context()?;
         let mut state = ctx.create_state().ok()?;
 
-        // Beam search is slower but much steadier on meeting audio than greedy.
         let mut params = FullParams::new(SamplingStrategy::BeamSearch {
             beam_size: 5,
             patience: -1.0,
@@ -165,7 +221,6 @@ mod whisper_backend {
         params.set_print_progress(false);
         params.set_print_realtime(false);
         params.set_print_timestamps(false);
-        // Keep previous-token context so consecutive slices stay coherent.
         params.set_no_context(false);
         params.set_single_segment(true);
         params.set_split_on_word(true);
@@ -180,9 +235,7 @@ mod whisper_backend {
             .unwrap_or(4);
         params.set_n_threads(threads);
 
-        let prompt = prior_prompt(&segment.speaker);
-        // Avoid null bytes which panic set_initial_prompt.
-        let prompt = prompt.replace('\0', "");
+        let prompt = prior_prompt(&segment.speaker).replace('\0', "");
         params.set_initial_prompt(&prompt);
 
         state.full(params, &segment.samples).ok()?;
@@ -201,45 +254,12 @@ mod whisper_backend {
         }
 
         let text = cleanup_transcript(text.trim());
-        if text.is_empty() {
-            return None;
-        }
-        if is_junk_transcript(&text) {
+        if text.is_empty() || is_junk_transcript(&text) {
             return None;
         }
 
         remember_prompt(&segment.speaker, &text);
-
-        Some(TranscriptChunk {
-            id: new_id("chk"),
-            t_start: segment.t_start,
-            t_end: segment.t_end,
-            speaker: segment.speaker.clone(),
-            text,
-        })
-    }
-
-    fn cleanup_transcript(text: &str) -> String {
-        text.split_whitespace().collect::<Vec<_>>().join(" ")
-    }
-
-    fn is_junk_transcript(text: &str) -> bool {
-        let lower = text.to_lowercase();
-        if lower == "[silence]"
-            || lower == "silence"
-            || lower == "(silence)"
-            || lower.contains("[silence]")
-            || lower == "music"
-            || lower == "[music]"
-            || lower == "(music)"
-            || lower == "thank you"
-            || lower == "thanks for watching"
-            || lower == "subscribe"
-        {
-            return true;
-        }
-        // Extremely short non-sentence fragments after a long window are usually noise.
-        text.split_whitespace().count() == 1 && text.chars().count() <= 3
+        Some(text)
     }
 }
 
@@ -251,5 +271,19 @@ pub fn make_chunk(speaker: Speaker, t_start: f64, t_end: f64, text: &str) -> Tra
         t_end,
         speaker,
         text: text.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drops_backchannel_loops() {
+        assert!(is_junk_transcript("Yeah. -hm. Yeah. -hm. Yeah"));
+        assert!(is_junk_transcript("hm"));
+        assert!(!is_junk_transcript(
+            "I'm currently having issues with the App Store"
+        ));
     }
 }

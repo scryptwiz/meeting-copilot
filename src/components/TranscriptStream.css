@@ -36,6 +36,12 @@
 .transcript-line p {
   font-size: 13.5px;
   line-height: 1.55;
+  transition: color 280ms ease, opacity 280ms ease;
+}
+
+.transcript-line.is-provisional p {
+  opacity: 0.72;
+  color: var(--text-2);
 }
 
 .transcript.is-following .transcript-line {

@@ -11,8 +11,8 @@ use crate::models::{
     Platform, SessionEvent, Speaker, TranscriptChunk,
 };
 use crate::notes::notes_from_chunk;
-use crate::transcript::transcribe_segment;
-use crate::utterance::{AssembleResult, UtteranceAssembler};
+use crate::transcript::{refine_utterance, transcribe_segment};
+use crate::utterance::{AssembleResult, AssembledUtterance, UtteranceAssembler};
 
 pub struct AppState {
     pub inner: Mutex<SessionInner>,
@@ -110,25 +110,31 @@ impl AppState {
             let mut assembler = UtteranceAssembler::default();
             loop {
             if stop_audio_rx.try_recv().is_ok() {
-                for chunk in assembler.flush_all() {
-                    publish_chunk(&state_audio, &app_audio, &meeting_id_audio, chunk);
+                for ready in assembler.flush_all() {
+                    publish_and_refine(&state_audio, &app_audio, &meeting_id_audio, ready);
                 }
                 break;
             }
             match segment_rx.recv_timeout(Duration::from_millis(250)) {
                 Ok(segment) => {
+                    let samples = segment.samples.clone();
                     if let Some(chunk) = transcribe_segment(&segment) {
-                        match assembler.push(chunk) {
+                        match assembler.push(chunk, samples) {
                             AssembleResult::Hold => {}
                             AssembleResult::Ready(ready) => {
-                                publish_chunk(&state_audio, &app_audio, &meeting_id_audio, ready);
+                                publish_and_refine(
+                                    &state_audio,
+                                    &app_audio,
+                                    &meeting_id_audio,
+                                    ready,
+                                );
                             }
                         }
                     }
                 }
                 Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
-                    for chunk in assembler.poll_timeouts() {
-                        publish_chunk(&state_audio, &app_audio, &meeting_id_audio, chunk);
+                    for ready in assembler.poll_timeouts() {
+                        publish_and_refine(&state_audio, &app_audio, &meeting_id_audio, ready);
                     }
                     if let Ok(guard) = state_audio.inner.lock() {
                         if let Some(capture) = &guard.capture {
@@ -148,8 +154,8 @@ impl AppState {
                     }
                 }
                 Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
-                    for chunk in assembler.flush_all() {
-                        publish_chunk(&state_audio, &app_audio, &meeting_id_audio, chunk);
+                    for ready in assembler.flush_all() {
+                        publish_and_refine(&state_audio, &app_audio, &meeting_id_audio, ready);
                     }
                     break;
                 }
@@ -362,6 +368,36 @@ impl AppState {
     }
 }
 
+/// Publish the rough draft immediately, then refine the same line a moment later.
+fn publish_and_refine(
+    state: &Arc<AppState>,
+    app: &AppHandle,
+    meeting_id: &str,
+    ready: AssembledUtterance,
+) {
+    let AssembledUtterance { chunk, samples } = ready;
+    publish_chunk(state, app, meeting_id, chunk.clone());
+
+    let state = Arc::clone(state);
+    let app = app.clone();
+    let meeting_id = meeting_id.to_string();
+    let chunk_id = chunk.id.clone();
+    let speaker = chunk.speaker.clone();
+    let t_start = chunk.t_start;
+    let t_end = chunk.t_end;
+    let draft = chunk.text.clone();
+
+    thread::spawn(move || {
+        // Let the draft sit on screen briefly — same feel as WhisperFlow / Claude.
+        thread::sleep(Duration::from_millis(2_200));
+        let Some(refined) = refine_utterance(&samples, &speaker, t_start, t_end, &draft) else {
+            finalize_provisional(&state, &app, &meeting_id, &chunk_id);
+            return;
+        };
+        revise_chunk(&state, &app, &meeting_id, &chunk_id, refined);
+    });
+}
+
 fn publish_chunk(
     state: &AppState,
     app: &AppHandle,
@@ -388,6 +424,85 @@ fn publish_chunk(
                 SessionEvent::Chunk {
                     meeting_id: meeting_id.to_string(),
                     chunk,
+                },
+            );
+            for note in notes {
+                let _ = app.emit(
+                    "session://event",
+                    SessionEvent::Note {
+                        meeting_id: meeting_id.to_string(),
+                        note,
+                    },
+                );
+            }
+        }
+    }
+}
+
+fn finalize_provisional(
+    state: &AppState,
+    app: &AppHandle,
+    meeting_id: &str,
+    chunk_id: &str,
+) {
+    if let Ok(mut guard) = state.inner.lock() {
+        if let Some(m) = guard.find_mut(meeting_id) {
+            if let Some(chunk) = m.transcript.iter_mut().find(|c| c.id == chunk_id) {
+                if !chunk.provisional {
+                    return;
+                }
+                chunk.provisional = false;
+                let updated = chunk.clone();
+                let snapshot = m.clone();
+                let _ = app.emit(
+                    "session://event",
+                    SessionEvent::Meeting { meeting: snapshot },
+                );
+                let _ = app.emit(
+                    "session://event",
+                    SessionEvent::ChunkRevised {
+                        meeting_id: meeting_id.to_string(),
+                        chunk: updated,
+                    },
+                );
+            }
+        }
+    }
+}
+
+fn revise_chunk(
+    state: &AppState,
+    app: &AppHandle,
+    meeting_id: &str,
+    chunk_id: &str,
+    new_text: String,
+) {
+    if let Ok(mut guard) = state.inner.lock() {
+        if let Some(m) = guard.find_mut(meeting_id) {
+            let Some(idx) = m.transcript.iter().position(|c| c.id == chunk_id) else {
+                return;
+            };
+            m.transcript[idx].text = new_text;
+            m.transcript[idx].provisional = false;
+            let updated = m.transcript[idx].clone();
+
+            // Rebuild notes that came from this line so actions track the refined wording.
+            m.notes.retain(|n| n.source_chunk_id.as_deref() != Some(chunk_id));
+            let notes = notes_from_chunk(&updated);
+            for note in &notes {
+                m.notes.push(note.clone());
+            }
+
+            let snapshot = m.clone();
+            let _ = app.emit(
+                "session://event",
+                SessionEvent::Meeting { meeting: snapshot },
+            );
+            let _ = app.emit(
+                "session://event",
+                SessionEvent::ChunkRevised {
+                    meeting_id: meeting_id.to_string(),
+                    chunk: updated,
                 },
             );
             for note in notes {
@@ -454,6 +569,7 @@ fn run_simulator(
                     t_end,
                     speaker,
                     text: text.to_string(),
+                    provisional: false,
                 };
                 meeting.transcript.push(chunk.clone());
                 let snapshot = meeting.clone();
@@ -658,6 +774,7 @@ fn seed_meetings() -> Vec<Meeting> {
                     t_end: 18.0,
                     speaker: Speaker::Others,
                     text: "Can we ship the notes export this week?".into(),
+                    provisional: false,
                 },
                 TranscriptChunk {
                     id: "c2".into(),
@@ -665,6 +782,7 @@ fn seed_meetings() -> Vec<Meeting> {
                     t_end: 28.0,
                     speaker: Speaker::You,
                     text: "Yes, I'll take the Markdown export and aim for Thursday.".into(),
+                    provisional: false,
                 },
                 TranscriptChunk {
                     id: "c3".into(),
@@ -672,6 +790,7 @@ fn seed_meetings() -> Vec<Meeting> {
                     t_end: 48.0,
                     speaker: Speaker::Others,
                     text: "We decided to keep everything local first for v1.".into(),
+                    provisional: false,
                 },
             ],
             notes: vec![
@@ -721,6 +840,7 @@ fn seed_meetings() -> Vec<Meeting> {
                     t_end: 14.0,
                     speaker: Speaker::Others,
                     text: "What should the live view prioritize?".into(),
+                    provisional: false,
                 },
                 TranscriptChunk {
                     id: "c5".into(),
@@ -728,6 +848,7 @@ fn seed_meetings() -> Vec<Meeting> {
                     t_end: 26.0,
                     speaker: Speaker::You,
                     text: "Questions and actions first. Transcript as a secondary pane.".into(),
+                    provisional: false,
                 },
             ],
             notes: vec![

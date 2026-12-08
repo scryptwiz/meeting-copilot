@@ -20,10 +20,11 @@ export function TranscriptStream({ chunks, follow, emptyLabel }: TranscriptStrea
   const ref = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
 
+  const latestText = chunks.length ? chunks[chunks.length - 1]?.text : "";
   useEffect(() => {
     const el = ref.current;
     if (follow && el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [follow, chunks.length]);
+  }, [follow, chunks.length, latestText]);
 
   function onScroll() {
     const el = ref.current;
@@ -42,7 +43,10 @@ export function TranscriptStream({ chunks, follow, emptyLabel }: TranscriptStrea
       ) : (
         <ol className="transcript-lines">
           {chunks.map((c) => (
-            <li key={c.id} className={`transcript-line speaker-${c.speaker}`}>
+            <li
+              key={c.id}
+              className={`transcript-line speaker-${c.speaker}${c.provisional ? " is-provisional" : ""}`}
+            >
               <div className="transcript-meta">
                 <span className="transcript-speaker">{speakerLabel(c.speaker)}</span>
                 <time>{formatOffset(c.tStart * 1000)}</time>

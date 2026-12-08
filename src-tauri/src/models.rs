@@ -40,6 +40,9 @@ pub struct TranscriptChunk {
     pub t_end: f64,
     pub speaker: Speaker,
     pub text: String,
+    /// True while a rough draft is on screen; cleared after the refine pass.
+    #[serde(default)]
+    pub provisional: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -83,6 +86,12 @@ pub enum SessionEvent {
     Meeting { meeting: Meeting },
     #[serde(rename_all = "camelCase")]
     Chunk {
+        meeting_id: String,
+        chunk: TranscriptChunk,
+    },
+    /// Same chunk id, updated wording after the delayed refine pass.
+    #[serde(rename_all = "camelCase")]
+    ChunkRevised {
         meeting_id: String,
         chunk: TranscriptChunk,
     },

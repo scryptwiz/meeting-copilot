@@ -1,25 +1,61 @@
 use crate::audio::AudioSegment;
 use crate::models::{new_id, Speaker, TranscriptChunk};
 
-/// Convert a captured audio window into a transcript chunk.
-///
-/// When the `whisper` feature is enabled and a model is available, this runs
-/// local speech-to-text. Prefers larger/multilingual models for accent robustness.
+/// Fast first-pass transcript for a captured audio window (rough wording).
 pub fn transcribe_segment(segment: &AudioSegment) -> Option<TranscriptChunk> {
     #[cfg(feature = "whisper")]
     {
-        let text = whisper_backend::transcribe(segment)?;
+        let text = whisper_backend::transcribe(segment, DecodeMode::Draft)?;
         return Some(TranscriptChunk {
             id: new_id("chk"),
             t_start: segment.t_start,
             t_end: segment.t_end,
             speaker: segment.speaker.clone(),
             text,
+            provisional: true,
         });
     }
     #[cfg(not(feature = "whisper"))]
     {
         let _ = segment;
+        None
+    }
+}
+
+/// Second pass over the full utterance audio — slower, better on accents.
+/// Uses the on-screen draft as a hint so wording can settle into clearer English.
+pub fn refine_utterance(
+    samples: &[f32],
+    speaker: &Speaker,
+    t_start: f64,
+    t_end: f64,
+    draft: &str,
+) -> Option<String> {
+    #[cfg(feature = "whisper")]
+    {
+        if draft.trim().is_empty() || samples.len() < 6_400 {
+            return None;
+        }
+        let segment = AudioSegment {
+            speaker: speaker.clone(),
+            samples: samples.to_vec(),
+            t_start,
+            t_end,
+        };
+        let text = whisper_backend::transcribe(
+            &segment,
+            DecodeMode::Refine {
+                draft: draft.to_string(),
+            },
+        )?;
+        if text.eq_ignore_ascii_case(draft.trim()) {
+            return None;
+        }
+        Some(text)
+    }
+    #[cfg(not(feature = "whisper"))]
+    {
+        let _ = (samples, speaker, t_start, t_end, draft);
         None
     }
 }
@@ -34,6 +70,12 @@ pub fn model_available() -> bool {
     {
         false
     }
+}
+
+#[cfg(feature = "whisper")]
+enum DecodeMode {
+    Draft,
+    Refine { draft: String },
 }
 
 fn cleanup_transcript(text: &str) -> String {
@@ -93,8 +135,7 @@ mod whisper_backend {
     use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
     /// Soft meeting prompt — biases spelling/context without forcing wording.
-    /// Mentions accented English so the decoder stays in English.
-    const MEETING_PROMPT: &str = "Meeting transcript in English. Speakers may have different English accents. Prefer real meeting words: LinkedIn, App Store, employer, demo, feedback, scheduling. Names and action items matter.";
+    const MEETING_PROMPT: &str = "Meeting transcript in English. Speakers may have West African, Nigerian, or other English accents. Prefer real meeting words: LinkedIn, App Store, employer, demo, feedback, scheduling. Names and action items matter.";
 
     pub fn model_path() -> Option<PathBuf> {
         if let Ok(p) = std::env::var("MEETING_COPILOT_WHISPER_MODEL") {
@@ -105,8 +146,6 @@ mod whisper_backend {
         }
 
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        // Prefer larger / multilingual models — much better on non-US accents
-        // than tiny English-only `base.en`.
         let candidates = [
             root.join("models/ggml-medium.bin"),
             root.join("models/ggml-small.bin"),
@@ -146,6 +185,11 @@ mod whisper_backend {
         .as_ref()
     }
 
+    fn whisper_lock() -> &'static Mutex<()> {
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(()))
+    }
+
     fn prompt_memory() -> &'static Mutex<HashMap<String, String>> {
         static PROMPTS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
         PROMPTS.get_or_init(|| Mutex::new(HashMap::new()))
@@ -159,19 +203,26 @@ mod whisper_backend {
         }
     }
 
-    fn prior_prompt(speaker: &Speaker) -> String {
+    fn prior_prompt(speaker: &Speaker, mode: &DecodeMode) -> String {
         let key = speaker_key(speaker);
         let prior = prompt_memory()
             .lock()
             .ok()
             .and_then(|g| g.get(key).cloned())
             .unwrap_or_default();
-        let prior = trim_prompt(&prior, 220);
-        if prior.is_empty() {
+        let prior = trim_prompt(&prior, 180);
+        let mut prompt = if prior.is_empty() {
             MEETING_PROMPT.to_string()
         } else {
             format!("{MEETING_PROMPT} {prior}")
+        };
+        if let DecodeMode::Refine { draft } = mode {
+            let draft = trim_prompt(draft, 220);
+            prompt = format!(
+                "{prompt} Rough draft of this clip: {draft}. Correct to the words actually spoken, keeping meaning."
+            );
         }
+        prompt
     }
 
     fn remember_prompt(speaker: &Speaker, text: &str) {
@@ -203,18 +254,22 @@ mod whisper_backend {
         acc
     }
 
-    pub fn transcribe(segment: &AudioSegment) -> Option<String> {
+    pub fn transcribe(segment: &AudioSegment, mode: DecodeMode) -> Option<String> {
         if segment.samples.len() < 6_400 {
             return None;
         }
 
+        let _guard = whisper_lock().lock().ok()?;
         let ctx = context()?;
         let mut state = ctx.create_state().ok()?;
 
-        let mut params = FullParams::new(SamplingStrategy::BeamSearch {
-            beam_size: 5,
-            patience: -1.0,
-        });
+        let mut params = match &mode {
+            DecodeMode::Draft => FullParams::new(SamplingStrategy::Greedy { best_of: 1 }),
+            DecodeMode::Refine { .. } => FullParams::new(SamplingStrategy::BeamSearch {
+                beam_size: 8,
+                patience: -1.0,
+            }),
+        };
         params.set_language(Some("en"));
         params.set_translate(false);
         params.set_print_special(false);
@@ -229,13 +284,13 @@ mod whisper_backend {
         params.set_temperature(0.0);
         params.set_temperature_inc(0.0);
         params.set_entropy_thold(2.4);
-        params.set_no_speech_thold(0.6);
+        params.set_no_speech_thold(0.55);
         let threads = std::thread::available_parallelism()
             .map(|n| n.get().clamp(2, 6) as i32)
             .unwrap_or(4);
         params.set_n_threads(threads);
 
-        let prompt = prior_prompt(&segment.speaker).replace('\0', "");
+        let prompt = prior_prompt(&segment.speaker, &mode).replace('\0', "");
         params.set_initial_prompt(&prompt);
 
         state.full(params, &segment.samples).ok()?;
@@ -271,6 +326,7 @@ pub fn make_chunk(speaker: Speaker, t_start: f64, t_end: f64, text: &str) -> Tra
         t_end,
         speaker,
         text: text.to_string(),
+        provisional: false,
     }
 }
 

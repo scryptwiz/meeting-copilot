@@ -21,33 +21,45 @@ pub struct UtteranceAssembler {
 
 #[derive(Default)]
 struct Pending {
-    parts: Vec<TranscriptChunk>,
+    parts: Vec<Part>,
     last_at: Option<Instant>,
+}
+
+struct Part {
+    chunk: TranscriptChunk,
+    samples: Vec<f32>,
+}
+
+/// Draft utterance ready for the live transcript, plus PCM for the refine pass.
+pub struct AssembledUtterance {
+    pub chunk: TranscriptChunk,
+    pub samples: Vec<f32>,
 }
 
 pub enum AssembleResult {
     /// Still waiting for the rest of the thought.
     Hold,
     /// Ready to publish as a single transcript line + notes source.
-    Ready(TranscriptChunk),
+    Ready(AssembledUtterance),
 }
 
 impl UtteranceAssembler {
-    pub fn push(&mut self, chunk: TranscriptChunk) -> AssembleResult {
-        let pending = self.bucket_mut(&chunk.speaker);
-        pending.parts.push(chunk);
+    pub fn push(&mut self, chunk: TranscriptChunk, samples: Vec<f32>) -> AssembleResult {
+        let speaker = chunk.speaker.clone();
+        let pending = self.bucket_mut(&speaker);
+        pending.parts.push(Part { chunk, samples });
         pending.last_at = Some(Instant::now());
 
         let merged = merge_parts(&pending.parts);
-        if utterance_complete(&merged.text) {
-            AssembleResult::Ready(self.take(&merged.speaker))
+        if utterance_complete(&merged.chunk.text) {
+            AssembleResult::Ready(self.take(&merged.chunk.speaker))
         } else {
             AssembleResult::Hold
         }
     }
 
     /// Flush any speaker who has been quiet long enough (stall / end of thought).
-    pub fn poll_timeouts(&mut self) -> Vec<TranscriptChunk> {
+    pub fn poll_timeouts(&mut self) -> Vec<AssembledUtterance> {
         let mut out = Vec::new();
         for speaker in [Speaker::You, Speaker::Others, Speaker::Unknown] {
             let due = {
@@ -56,7 +68,7 @@ impl UtteranceAssembler {
                     false
                 } else {
                     let merged = merge_parts(&pending.parts);
-                    let wait = if !utterance_complete(&merged.text) {
+                    let wait = if !utterance_complete(&merged.chunk.text) {
                         FLUSH_INCOMPLETE_AFTER
                     } else {
                         FLUSH_AFTER
@@ -72,7 +84,7 @@ impl UtteranceAssembler {
     }
 
     /// Meeting ended / pause — emit whatever is still buffered.
-    pub fn flush_all(&mut self) -> Vec<TranscriptChunk> {
+    pub fn flush_all(&mut self) -> Vec<AssembledUtterance> {
         let mut out = Vec::new();
         for speaker in [Speaker::You, Speaker::Others, Speaker::Unknown] {
             if !self.bucket(&speaker).parts.is_empty() {
@@ -82,7 +94,7 @@ impl UtteranceAssembler {
         out
     }
 
-    fn take(&mut self, speaker: &Speaker) -> TranscriptChunk {
+    fn take(&mut self, speaker: &Speaker) -> AssembledUtterance {
         let pending = self.bucket_mut(speaker);
         let merged = merge_parts(&pending.parts);
         pending.parts.clear();
@@ -105,18 +117,20 @@ impl UtteranceAssembler {
     }
 }
 
-fn merge_parts(parts: &[TranscriptChunk]) -> TranscriptChunk {
+fn merge_parts(parts: &[Part]) -> AssembledUtterance {
     let first = parts.first();
     let last = parts.last();
     let speaker = first
-        .map(|c| c.speaker.clone())
+        .map(|p| p.chunk.speaker.clone())
         .unwrap_or(Speaker::Unknown);
-    let t_start = first.map(|c| c.t_start).unwrap_or(0.0);
-    let t_end = last.map(|c| c.t_end).unwrap_or(t_start);
+    let t_start = first.map(|p| p.chunk.t_start).unwrap_or(0.0);
+    let t_end = last.map(|p| p.chunk.t_end).unwrap_or(t_start);
 
     let mut text = String::new();
+    let mut samples = Vec::new();
     for part in parts {
-        let piece = part.text.trim();
+        samples.extend_from_slice(&part.samples);
+        let piece = part.chunk.text.trim();
         if piece.is_empty() {
             continue;
         }
@@ -137,12 +151,16 @@ fn merge_parts(parts: &[TranscriptChunk]) -> TranscriptChunk {
         text.push_str(piece);
     }
 
-    TranscriptChunk {
-        id: new_id("chk"),
-        t_start,
-        t_end,
-        speaker,
-        text: cleanup_merged(&text),
+    AssembledUtterance {
+        chunk: TranscriptChunk {
+            id: new_id("chk"),
+            t_start,
+            t_end,
+            speaker,
+            text: cleanup_merged(&text),
+            provisional: true,
+        },
+        samples,
     }
 }
 

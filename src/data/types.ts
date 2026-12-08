@@ -10,6 +10,8 @@ export interface TranscriptChunk {
   tEnd: number;
   speaker: Speaker;
   text: string;
+  /** Rough draft still being refined (WhisperFlow-style settle). */
+  provisional?: boolean;
 }
 
 export interface Note {
@@ -47,6 +49,7 @@ export type AudioStatus = {
 export type SessionEvent =
   | { kind: "meeting"; meeting: Meeting }
   | { kind: "chunk"; meetingId: string; chunk: TranscriptChunk }
+  | { kind: "chunkRevised"; meetingId: string; chunk: TranscriptChunk }
   | { kind: "note"; meetingId: string; note: Note }
   | { kind: "status"; meetingId: string; status: MeetingStatus }
   | ({ kind: "audio" } & AudioStatus);

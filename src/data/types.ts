@@ -10,7 +10,6 @@ export interface TranscriptChunk {
   tEnd: number;
   speaker: Speaker;
   text: string;
-  /** Rough draft still being refined (WhisperFlow-style settle). */
   provisional?: boolean;
 }
 

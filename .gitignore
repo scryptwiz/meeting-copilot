@@ -12,8 +12,9 @@ dist
 dist-ssr
 *.local
 
-# Local Whisper models (large binaries)
+# Local ASR models (large binaries)
 *.bin
+*.onnx
 !src-tauri/icons/**
 
 # Editor directories and files

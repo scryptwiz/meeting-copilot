@@ -26,15 +26,11 @@ cpal = "0.18"
 crossbeam-channel = "0.5"
 thiserror = "2"
 uuid = { version = "1", features = ["v4"] }
+parakeet-rs = { version = "0.5", optional = true }
 
 [features]
-default = ["whisper"]
-whisper = ["dep:whisper-rs"]
-
-[dependencies.whisper-rs]
-version = "0.16"
-optional = true
-features = ["metal"]
+default = ["parakeet"]
+parakeet = ["dep:parakeet-rs"]
 
 # Forced Core Audio process-tap loopback for duplex headphone devices.
 [target.'cfg(target_os = "macos")'.dependencies]

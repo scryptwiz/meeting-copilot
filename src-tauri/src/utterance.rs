@@ -138,17 +138,7 @@ fn merge_parts(parts: &[Part]) -> AssembledUtterance {
             text.push_str(piece);
             continue;
         }
-        // Avoid double spaces; keep a single space between fragments.
-        if !text.ends_with(' ') {
-            text.push(' ');
-        }
-        // Drop repeated leading filler if Whisper restarts the phrase.
-        let lower_text = text.to_lowercase();
-        let lower_piece = piece.to_lowercase();
-        if lower_text.contains(&lower_piece) {
-            continue;
-        }
-        text.push_str(piece);
+        text = merge_fragment(&text, piece);
     }
 
     AssembledUtterance {
@@ -166,6 +156,41 @@ fn merge_parts(parts: &[Part]) -> AssembledUtterance {
 
 fn cleanup_merged(text: &str) -> String {
     strip_stall_phrases(text)
+}
+
+/// Join Whisper fragments without dropping new words (only strip overlap tails).
+fn merge_fragment(existing: &str, piece: &str) -> String {
+    let existing_words: Vec<&str> = existing.split_whitespace().collect();
+    let piece_words: Vec<&str> = piece.split_whitespace().collect();
+    if piece_words.is_empty() {
+        return existing.to_string();
+    }
+    if existing_words.is_empty() {
+        return piece.to_string();
+    }
+
+    let max_overlap = existing_words.len().min(piece_words.len());
+    let mut overlap = 0;
+    for n in (1..=max_overlap).rev() {
+        let left = &existing_words[existing_words.len() - n..];
+        let right = &piece_words[..n];
+        if left
+            .iter()
+            .zip(right.iter())
+            .all(|(a, b)| a.eq_ignore_ascii_case(b))
+        {
+            overlap = n;
+            break;
+        }
+    }
+
+    let mut out = existing_words.join(" ");
+    let rest = &piece_words[overlap..];
+    if !rest.is_empty() {
+        out.push(' ');
+        out.push_str(&rest.join(" "));
+    }
+    out
 }
 
 /// Remove stall / filler phrases from spoken text while keeping the real content.
@@ -435,5 +460,15 @@ mod tests {
     fn keeps_real_like_and_right() {
         let cleaned = strip_stall_phrases("I like the design on the right side");
         assert_eq!(cleaned.to_lowercase(), "i like the design on the right side");
+    }
+
+    #[test]
+    fn merge_keeps_new_tail_words() {
+        let merged = merge_fragment(
+            "So I'll be working on the resume",
+            "working on the resume generator tomorrow",
+        );
+        assert!(merged.to_lowercase().contains("generator tomorrow"));
+        assert!(merged.to_lowercase().contains("so i'll be working"));
     }
 }

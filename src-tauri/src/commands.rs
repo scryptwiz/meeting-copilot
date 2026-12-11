@@ -72,7 +72,7 @@ pub fn capture_status(state: State<'_, Arc<AppState>>) -> Option<crate::audio::C
 pub fn whisper_status() -> WhisperStatus {
     WhisperStatus {
         model_available: crate::transcript::model_available(),
-        feature_enabled: cfg!(feature = "whisper"),
+        feature_enabled: cfg!(feature = "parakeet"),
     }
 }
 

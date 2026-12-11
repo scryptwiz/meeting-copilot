@@ -12,14 +12,11 @@ use thiserror::Error;
 use crate::models::Speaker;
 
 const TARGET_RATE: u32 = 16_000;
-/// Prefer ending a segment on a real pause so Whisper gets a full thought.
-/// Short pauses mid-sentence should NOT cut the audio (that breaks context).
-const MIN_UTTERANCE_SECS: f32 = 2.4;
-const MAX_UTTERANCE_SECS: f32 = 20.0;
-const SILENCE_END_SECS: f32 = 1.15;
-const SILENCE_RMS: f32 = 0.010;
-/// Keep a little audio from the previous slice so Whisper bridges sentence edges.
-const OVERLAP_SECS: f32 = 0.45;
+const MIN_UTTERANCE_SECS: f32 = 2.0;
+const MAX_UTTERANCE_SECS: f32 = 24.0;
+const SILENCE_END_SECS: f32 = 1.35;
+const SILENCE_RMS: f32 = 0.007;
+const OVERLAP_SECS: f32 = 0.7;
 
 #[derive(Debug, Error)]
 pub enum CaptureError {
@@ -773,7 +770,9 @@ impl UtteranceBuf {
         let t_start = self.origin;
         let t_end = t_start + duration;
 
-        if rms(&chunk) >= SILENCE_RMS {
+        // Use speech-region energy, not the whole buffer average (silence tails
+        // were already trimmed, but soft speech can still look quiet overall).
+        if speech_energy(&chunk) >= SILENCE_RMS * 0.55 {
             let _ = tx.send(AudioSegment {
                 speaker,
                 samples: chunk,
@@ -828,4 +827,20 @@ fn rms(samples: &[f32]) -> f32 {
     }
     let sum: f32 = samples.iter().map(|s| s * s).sum();
     (sum / samples.len() as f32).sqrt()
+}
+
+fn speech_energy(samples: &[f32]) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    // Peak of short-window RMS so quiet-but-real speech still ships.
+    let window = (TARGET_RATE as usize / 10).max(160);
+    let mut best = 0.0_f32;
+    let mut i = 0;
+    while i < samples.len() {
+        let end = (i + window).min(samples.len());
+        best = best.max(rms(&samples[i..end]));
+        i += window;
+    }
+    best
 }

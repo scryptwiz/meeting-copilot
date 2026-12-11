@@ -1,34 +1,38 @@
 # Meeting Copilot
 
-Local-first meeting capture for macOS (Tauri + React). Mic + system audio → on-device Whisper → live transcript and notes.
+Local-first meeting capture for macOS (Tauri + React). Mic + system audio → on-device Parakeet ASR → live transcript and notes.
 
 ## Setup
 
 ```bash
 bun install
-./scripts/download-whisper-model.sh
+./scripts/download-parakeet-model.sh
 bun run tauri:dev
 ```
 
-### Whisper models
+### ASR model
 
-Model weights are **not** in git (`*.bin` is ignored). Everyone downloads their own copy into `src-tauri/models/`:
-
-| Command | File | Size (approx) | Notes |
-| --- | --- | --- | --- |
-| `./scripts/download-whisper-model.sh small` | `ggml-small.bin` | ~465MB | Default — multilingual, better accents |
-| `./scripts/download-whisper-model.sh medium` | `ggml-medium.bin` | ~1.5GB | Higher quality, slower |
-| `./scripts/download-whisper-model.sh base.en` | `ggml-base.en.bin` | ~140MB | English-only fallback |
-
-The app picks the first file it finds, in order: `medium` → `small` → `small.en` → `base` → `base.en`.
-
-Override path anytime:
+Weights are **not** in git. Download NVIDIA Parakeet TDT 0.6B v3 (INT8 ONNX) into `src-tauri/models/parakeet-tdt-0.6b-v3-int8/`:
 
 ```bash
-export MEETING_COPILOT_WHISPER_MODEL=/absolute/path/to/ggml-small.bin
+bun run asr:download
+# or: ./scripts/download-parakeet-model.sh
 ```
 
-Weights come from the public [whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) Hugging Face repo.
+| File | Size (approx) |
+| --- | --- |
+| `encoder-model.int8.onnx` | ~652MB |
+| `decoder_joint-model.int8.onnx` | ~18MB |
+| `vocab.txt` | ~94KB |
+| `nemo128.onnx` | ~140KB |
+
+Source: [istupakov/parakeet-tdt-0.6b-v3-onnx](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) (from [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3)).
+
+Override path:
+
+```bash
+export MEETING_COPILOT_PARAKEET_MODEL=/absolute/path/to/parakeet-tdt-0.6b-v3-int8
+```
 
 Without a model, the app still runs but falls back to the scripted demo transcript.
 
@@ -36,4 +40,3 @@ Without a model, the app still runs but falls back to the scripted demo transcri
 
 - Frontend: Vite + React (`bun run dev`)
 - Desktop shell: `bun run tauri:dev`
-- IDE: VS Code / Cursor + Tauri + rust-analyzer

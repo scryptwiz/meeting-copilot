@@ -75,7 +75,7 @@ export function HomeView({
               <h2>Start a meeting</h2>
               <p>
                 {whisperReady
-                  ? "Records mic + system audio and transcribes locally with Whisper. Nothing leaves this device."
+                  ? "Records mic + system audio and transcribes locally with Parakeet. Nothing leaves this device."
                   : "Records your microphone and system audio. Nothing leaves this device."}
               </p>
             </div>
